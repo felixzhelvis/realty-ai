@@ -1,0 +1,33 @@
+name: Realty AI
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      REALTY_NO_ENV: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan history
+        run: docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact=100 --log-opts=--all
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: python -m pip install -r requirements.txt
+      - run: npm ci --prefix frontend --no-audit --no-fund
+      - run: sudo apt-get update && sudo apt-get install -y fonts-dejavu-core
+      - run: ruff check --select E9,F,I realty checks && ruff format --check realty checks
+      - run: frontend/node_modules/.bin/prettier --check frontend/src frontend/check.cjs
+      - run: python -m pytest -q checks
+      - run: npm --prefix frontend run build
+      - run: docker run --rm -v "$PWD/frontend/dist:/dist:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 dir /dist --redact=100
+      - run: frontend/node_modules/.bin/playwright install --with-deps chromium
+      - run: QA_PYTHON=python node frontend/check.cjs
